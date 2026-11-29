@@ -33,11 +33,6 @@ tokens = ['ID', 'NEWLINE',
 
 literals = "+-*/=(),"
 
-# Estado para as linhas de comentario (C, c ou * no inicio da linha)
-states = (
-    ('comentario', 'exclusive'),
-)
-
 t_TRUE = r'\.[Tt][Rr][Uu][Ee]\.'
 t_FALSE = r'\.[Ff][Aa][Ll][Ss][Ee]\.'
 
@@ -56,23 +51,13 @@ t_POW = r'\*\*'
 
 t_ignore_COMMENT = r'![^\n]*'      # ! em qualquer posicao, ate ao fim da linha
 
-# Tem de ser a PRIMEIRA funcao (o ply testa as funcoes pela ordem do ficheiro).
-# Comentario: linha cujo primeiro caracter nao branco e '*', ou C/c seguido de espaco.
-# Excecao: 'C = ...' e 'C(...)' sao instrucoes (variavel ou array chamado C).
-def t_INICIO_COMENTARIO(t):
-    r'\n+[ \t]*(\*|[Cc](?![ \t]*[=(])(?=[ \t\n]))'
+# Tem de ser a primeira funcao, pois o NEWLINE também começa por \n (o ply testa as funções pela ordem do ficheiro).
+# Comentario: linha cujo primeiro caracter não branco é '*', ou C/c seguido de espaco, tab ou fim de linha.
+# Excecao: C seguido de = ou ( (mesmo com espaços pelo meio) é código, ex: 'C = 2', 'C(1) = 3'
+# Apaga a linha toda ([^\n]* no fim), mas nao o \n final: a linha seguinte pode ser outro comentario.
+def t_COMENTARIO(t):
+    r'\n+[ \t]*(\*|[Cc](?![ \t]*[=(])(?=[ \t\n]))[^\n]*' #pelo menos um \n no inicio, para garantir que * ou C/c é o primeiro caracter da linha, podendo ter espaços antes; o C tem de ser seguido de espaço, tab ou fim de linha (o * não precisa)
     t.lexer.lineno += t.value.count('\n')
-    t.lexer.begin('comentario')
-
-def t_comentario_FIM(t):
-    r'(?=\n)'                      # nao consome o \n: a linha seguinte pode ser outro comentario
-    t.lexer.begin('INITIAL')
-
-def t_comentario_TEXTO(t):
-    r'[^\n]+'
-    pass
-
-t_comentario_ignore = ''
 
 def t_ID(t):
     r'[A-Za-z][A-Za-z0-9_]*'
@@ -114,8 +99,7 @@ def t_STRING_ABERTA(t):
 
 t_ignore = ' \t'
 
-# t_ANY_error em vez de t_error, para valer tambem no estado 'comentario'
-def t_ANY_error(t):
+def t_error(t):
     erro_lexico(t, f"caracter ilegal '{t.value[0]}'")
     t.lexer.skip(1)
 
@@ -137,7 +121,6 @@ def preparar(codigo):
     lexer.erros = []               # limpa os erros de um programa anterior
     lexer.ultimo_tipo = None       # ainda nao foi devolvido nenhum token
     lexer.lineno = 0               # compensa o \n extra do inicio
-    lexer.begin('INITIAL')
     lexer.input('\n' + codigo)     # o \n inicial deixa a 1a linha ser comentario
     return lexer
 
