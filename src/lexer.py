@@ -60,9 +60,9 @@ def t_COMENTARIO(t):
     t.lexer.lineno += t.value.count('\n')
 
 def t_ID(t):
-    r'[A-Za-z][A-Za-z0-9_]*'
+    r'[A-Za-z][A-Za-z0-9_]*'                    #primeiro caracter tem que ser um letra, depois letras ou digitos ou _
     t.value = t.value.upper()
-    t.type = reserved.get(t.value, 'ID')
+    t.type = reserved.get(t.value, 'ID')        #procura a palavra no dicionário. Se estiver lá o tipo do token é uma palavra reservada, se não é do tipo ID
     return t
 
 def t_NEWLINE(t):
@@ -70,35 +70,36 @@ def t_NEWLINE(t):
     t.lexer.lineno += len(t.value)
     return t
 
-# Tem de vir antes do t_INT. Aceita 3.14, 3., .5, 1.0E-3 e 2E5,
-# mas nao parte o 1.EQ.2 (o ponto nao pode ser seguido de letras e outro ponto).
+# Tem de vir antes do t_INT, pois ambas as duas regras começam com dígitos. Aceita 3.14, 3., .5, 1.0E-3 e no ultimo caso 2E5,
+# o lookhead resolve: 1.EQ.2 (o ponto nao pode ser seguido de letras e outro ponto).
 def t_REALNUM(t):
-    r'(\d+\.(?![A-Za-z]+\.)\d*|\.\d+)([Ee][+-]?\d+)?|\d+[Ee][+-]?\d+'
+    r'(\d+\.(?![A-Za-z]+\.)\d*|\.\d+)([Ee][+-]?\d+)?|\d+[Ee][+-]?\d+' 
     t.value = float(t.value)
     return t
 
 # Um inteiro que e a primeira coisa da linha e um LABEL (ex: 10 CONTINUE).
 def t_INT(t):
     r'\d+'
-    inicio_linha = t.lexer.lexdata.rfind('\n', 0, t.lexpos) + 1
-    if t.lexer.lexdata[inicio_linha:t.lexpos].strip() == '':
-        t.type = 'LABEL'
-    t.value = int(t.value)
+    inicio_linha = t.lexer.lexdata.rfind('\n', 0, t.lexpos) + 1 #procura o último \n antes do número. O +1 dá a posição do primeiro caracter da linha.
+    if t.lexer.lexdata[inicio_linha:t.lexpos].strip() == '': #texto entre o inicio da linha e o número
+        t.type = 'LABEL'                                     #se esse texto for só espaços (ou nada), o número é a primeira coisa da linha e o tipo passa a LABEL(para depois outras instruções poderem saltar para lá ou referirem se a ela)
+    t.value = int(t.value)  #converte para inteiro
     return t
 
 # '' dentro da string representa uma aspa: 'It''s' -> It's
 def t_STRING(t):
-    r"'([^'\n]|'')*'"
-    t.value = t.value[1:-1].replace("''", "'")
+    r"'([^'\n]|'')*'"  #qualquer caracter que não seja plica nem quebra de linha. Aceita duas plicas seguidas, isto zero ou mais vezes
+    t.value = t.value[1:-1].replace("''", "'")  #'It''s' tira a primeira e a ultima plica e fica It''s. Para o caso  It''s: converte as plicas duplas em simples, e fica It's
     return t
 
-# So encaixa se o t_STRING falhar: aspa sem a aspa final na mesma linha
+# Só é usada quando t_STRING falhar: aspa sem a aspa final na mesma linha
 def t_STRING_ABERTA(t):
-    r"'[^\n]*"
+    r"'[^\n]*" #uma plica e tudo até ao fim da linha
     erro_lexico(t, f"string nao fechada {t.value}")
 
-t_ignore = ' \t'
+t_ignore = ' \t'    #só atua entre tokens, salta os espaços
 
+#Aplicado quando nenhuma regra encaixa
 def t_error(t):
     erro_lexico(t, f"caracter ilegal '{t.value[0]}'")
     t.lexer.skip(1)
