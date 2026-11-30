@@ -3,6 +3,7 @@
 #
 # Passo 1: estrutura do programa e declaracoes.
 # Passo 2: labels, atribuicoes e expressoes.
+# Passo 3: IF (logico e em bloco), DO, GOTO, CONTINUE, STOP, READ e PRINT.
 #
 #   programa     : linhas_vazias PROGRAM ID fim declaracoes instrucoes END fim
 #   linhas_vazias: (vazio) | linhas_vazias NEWLINE
@@ -15,7 +16,19 @@
 #
 #   instrucoes   : (vazio) | instrucoes instrucao
 #   instrucao    : comando fim | INT comando fim        (o INT no inicio e o label)
-#   comando      : atribuicao
+#   comando      : simples | if_logico | if_bloco | do
+#   simples      : atribuicao | goto | CONTINUE | STOP | read | print
+#   if_logico    : IF '(' expr ')' simples
+#   if_bloco     : IF '(' expr ')' THEN fim instrucoes elseifs else fim_if
+#   elseifs      : (vazio) | elseifs elseif
+#   elseif       : ELSEIF '(' expr ')' THEN fim instrucoes | ELSE IF '(' expr ')' THEN fim instrucoes
+#   else         : (vazio) | ELSE fim instrucoes
+#   fim_if       : ENDIF | END IF
+#   do           : DO INT ID '=' expr ',' expr | DO INT ID '=' expr ',' expr ',' expr
+#   goto         : GOTO INT | GO ID INT                 (o ID tem de ser TO)
+#   read         : READ '*' ',' lista_alvos
+#   print        : PRINT '*' | PRINT '*' ',' lista_expr
+#   lista_alvos  : alvo | lista_alvos ',' alvo
 #   atribuicao   : alvo '=' expr
 #   alvo         : ID | ID '(' lista_expr ')'
 #   expr         : expr OR expr | expr AND expr | NOT expr
@@ -113,8 +126,127 @@ def p_instrucao_label(p):
     p[0] = (p[1], p[2])
 
 def p_comando(p):
-    "comando : atribuicao"
+    """comando : simples
+               | if_logico
+               | if_bloco
+               | do"""
     p[0] = p[1]
+
+# Instrucoes que cabem numa linha (sao as que podem vir depois de um IF logico).
+def p_simples(p):
+    """simples : atribuicao
+               | goto
+               | read
+               | print"""
+    p[0] = p[1]
+
+def p_simples_continue(p):
+    "simples : CONTINUE"
+    p[0] = ('CONTINUE',)
+
+def p_simples_stop(p):
+    "simples : STOP"
+    p[0] = ('STOP',)
+
+
+# ---------- IF ----------
+
+# IF (N .GT. 1) GOTO 20
+def p_if_logico(p):
+    "if_logico : IF '(' expr ')' simples"
+    p[0] = ('IF_LOGICO', p[3], p[5])
+
+# O IF em bloco fica como ('IF', [(condicao, instrucoes), ...], instrucoes_do_else)
+# A primeira condicao e a do IF, as outras sao as dos ELSE IF. Sem ELSE, a ultima parte e [].
+def p_if_bloco(p):
+    "if_bloco : IF '(' expr ')' THEN fim instrucoes elseifs else fim_if"
+    p[0] = ('IF', [(p[3], p[7])] + p[8], p[9])
+
+def p_elseifs_vazio(p):
+    "elseifs : "
+    p[0] = []
+
+def p_elseifs(p):
+    "elseifs : elseifs elseif"
+    p[0] = p[1] + [p[2]]
+
+def p_elseif(p):
+    "elseif : ELSEIF '(' expr ')' THEN fim instrucoes"
+    p[0] = (p[3], p[7])
+
+def p_elseif_separado(p):
+    "elseif : ELSE IF '(' expr ')' THEN fim instrucoes"
+    p[0] = (p[4], p[8])
+
+def p_else_vazio(p):
+    "else : "
+    p[0] = []
+
+def p_else(p):
+    "else : ELSE fim instrucoes"
+    p[0] = p[3]
+
+def p_fim_if(p):
+    """fim_if : ENDIF
+              | END IF"""
+    pass
+
+
+# ---------- DO ----------
+
+# DO 10 I = 1, N  ->  ('DO', 10, 'I', inicio, fim, passo)   (passo None quando nao aparece)
+# O parser nao procura o fim do ciclo: quem junta o DO a instrucao com o label 10
+# (e verifica que ela existe) e a analise semantica.
+def p_do(p):
+    "do : DO INT ID '=' expr ',' expr"
+    p[0] = ('DO', p[2], p[3], p[5], p[7], None)
+
+def p_do_passo(p):
+    "do : DO INT ID '=' expr ',' expr ',' expr"
+    p[0] = ('DO', p[2], p[3], p[5], p[7], p[9])
+
+
+# ---------- GOTO ----------
+
+def p_goto(p):
+    "goto : GOTO INT"
+    p[0] = ('GOTO', p[2])
+
+# GO TO 10: o lexer da GO e o ID 'TO'
+def p_goto_separado(p):
+    "goto : GO ID INT"
+    if p[2] != 'TO':
+        texto = f"Erro sintatico na linha {p.lineno(2)}: esperava 'GO TO' e encontrou 'GO {p[2]}'"
+        parser.erros.append(texto)
+        print(texto)
+    p[0] = ('GOTO', p[3])
+
+
+# ---------- READ e PRINT ----------
+
+# So o formato livre: READ *, ...  e  PRINT *, ...
+def p_read(p):
+    "read : READ '*' ',' lista_alvos"
+    p[0] = ('READ', p[4])
+
+def p_lista_alvos_um(p):
+    "lista_alvos : alvo"
+    p[0] = [p[1]]
+
+def p_lista_alvos(p):
+    "lista_alvos : lista_alvos ',' alvo"
+    p[0] = p[1] + [p[3]]
+
+def p_print_vazio(p):
+    "print : PRINT '*'"
+    p[0] = ('PRINT', [])
+
+def p_print(p):
+    "print : PRINT '*' ',' lista_expr"
+    p[0] = ('PRINT', p[4])
+
+
+# ---------- atribuicao ----------
 
 def p_atribuicao(p):
     "atribuicao : alvo '=' expr"
@@ -236,7 +368,10 @@ def analisar(codigo):
     lexer.erros = []
     lexer.lineno = 1
     parser.erros = []
-    return parser.parse(tirar_comentarios(codigo), lexer=lexer)
+    arvore = parser.parse(tirar_comentarios(codigo), lexer=lexer)
+    if parser.erros:
+        return None
+    return arvore
 
 
 if __name__ == '__main__':
