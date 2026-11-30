@@ -1,3 +1,4 @@
+import re
 import ply.lex as lex
 
 reserved = {
@@ -49,15 +50,10 @@ t_NOT = r'\.[Nn][Oo][Tt]\.'
 
 t_POW = r'\*\*'
 
-t_ignore_COMMENT = r'![^\n]*'      # ! em qualquer posicao, ate ao fim da linha
-
-# Tem de ser a primeira funcao, pois o NEWLINE também começa por \n (o ply testa as funções pela ordem do ficheiro).
-# Comentario: linha cujo primeiro caracter não branco é '*', ou C/c seguido de espaco, tab ou fim de linha.
-# Excecao: C seguido de = ou ( (mesmo com espaços pelo meio) é código, ex: 'C = 2', 'C(1) = 3'
-# Apaga a linha toda ([^\n]* no fim), mas nao o \n final: a linha seguinte pode ser outro comentario.
+# Comentario com ! em qualquer posicao, ate ao fim da linha. A funcao nao faz return, por isso o texto e deitado fora.
+# (os comentarios de linha com C ou * sao tirados antes, no preparar())
 def t_COMENTARIO(t):
-    r'\n+[ \t]*(\*|[Cc](?![ \t]*[=(])(?=[ \t\n]))[^\n]*' #pelo menos um \n no inicio, para garantir que * ou C/c é o primeiro caracter da linha, podendo ter espaços antes; o C tem de ser seguido de espaço, tab ou fim de linha (o * não precisa)
-    t.lexer.lineno += t.value.count('\n')
+    r'![^\n]*'
 
 def t_ID(t):
     r'[A-Za-z][A-Za-z0-9_]*'                    #primeiro caracter tem que ser um letra, depois letras ou digitos ou _
@@ -70,19 +66,16 @@ def t_NEWLINE(t):
     t.lexer.lineno += len(t.value)
     return t
 
-# Tem de vir antes do t_INT, pois ambas as duas regras começam com dígitos. Aceita 3.14, 3., .5, 1.0E-3 e no ultimo caso 2E5,
-# o lookhead resolve: 1.EQ.2 (o ponto nao pode ser seguido de letras e outro ponto).
+# Tem de vir antes do t_INT, pois ambas as regras começam com dígitos. Aceita 3.14, .5, 1.0E-3, 3.E5 e 2E5.
+# Depois do ponto tem de vir um digito (ou o expoente): assim 1.EQ.2 da INT EQ INT. Por isso o real '3.' sozinho nao e aceite (escrever 3.0).
 def t_REALNUM(t):
-    r'(\d+\.(?![A-Za-z]+\.)\d*|\.\d+)([Ee][+-]?\d+)?|\d+[Ee][+-]?\d+' 
+    r'(\d+\.\d+|\.\d+)([Ee][+-]?\d+)?|\d+\.?[Ee][+-]?\d+' 
     t.value = float(t.value)
     return t
 
-# Um inteiro que e a primeira coisa da linha e um LABEL (ex: 10 CONTINUE).
+# Um inteiro que e a primeira coisa da instrucao passa a LABEL no proximo_token() (ex: 10 CONTINUE).
 def t_INT(t):
     r'\d+'
-    inicio_linha = t.lexer.lexdata.rfind('\n', 0, t.lexpos) + 1 #procura o último \n antes do número. O +1 dá a posição do primeiro caracter da linha.
-    if t.lexer.lexdata[inicio_linha:t.lexpos].strip() == '': #texto entre o inicio da linha e o número
-        t.type = 'LABEL'                                     #se esse texto for só espaços (ou nada), o número é a primeira coisa da linha e o tipo passa a LABEL(para depois outras instruções poderem saltar para lá ou referirem se a ela)
     t.value = int(t.value)  #converte para inteiro
     return t
 
@@ -117,16 +110,27 @@ lexer.erros = []
 # Prepara o lexer para um novo programa. O parser tambem deve usar esta funcao:
 #   preparar(codigo); parser.parse(lexer=lexer, tokenfunc=proximo_token)
 def preparar(codigo):
+    # Tira os comentarios de linha: o primeiro caracter nao branco e '*', ou C/c seguido de espaco, tab ou fim de linha.
+    # Excecao: C seguido de = ou ( (mesmo com espacos pelo meio) e codigo, ex: 'C = 2', 'C(1) = 3'
+    linhas = []
+    for linha in codigo.split('\n'):
+        e_asterisco = re.match(r'\s*\*', linha)
+        e_c = re.match(r'\s*[Cc](\s|$)', linha) and not re.match(r'\s*[Cc]\s*[=(]', linha)
+        if e_asterisco or e_c:
+            linhas.append('')        # linha de comentario: fica vazia (mantem a contagem de linhas)
+        else:
+            linhas.append(linha)
+    codigo = '\n'.join(linhas)
     if not codigo.endswith('\n'):  # garante que a ultima linha termina em \n
         codigo += '\n'
     lexer.erros = []               # limpa os erros de um programa anterior
     lexer.ultimo_tipo = None       # ainda nao foi devolvido nenhum token
-    lexer.lineno = 0               # compensa o \n extra do inicio
-    lexer.input('\n' + codigo)     # o \n inicial deixa a 1a linha ser comentario
+    lexer.lineno = 1
+    lexer.input(codigo)
     return lexer
 
 # Devolve o proximo token, deitando fora os NEWLINE que nao terminam uma instrucao:
-#  - os do inicio do ficheiro (o \n do preparar(), linhas em branco, comentarios);
+#  - os do inicio do ficheiro (linhas em branco, comentarios);
 #  - os repetidos (linhas em branco, mesmo com espacos, entre duas instrucoes).
 # Assim o parser recebe exatamente um NEWLINE no fim de cada instrucao.
 # O parser deve usar: parser.parse(lexer=lexer, tokenfunc=proximo_token)
@@ -134,6 +138,8 @@ def proximo_token():
     tok = lexer.token()
     while tok is not None and tok.type == 'NEWLINE' and lexer.ultimo_tipo in (None, 'NEWLINE'):
         tok = lexer.token()
+    if tok is not None and tok.type == 'INT' and lexer.ultimo_tipo in (None, 'NEWLINE'):
+        tok.type = 'LABEL'           # inteiro no inicio da instrucao
     if tok is not None:
         lexer.ultimo_tipo = tok.type
     return tok
@@ -153,7 +159,7 @@ def tokenizar(codigo):
 if __name__ == '__main__':
     codigo = """C comentario na primeira linha
 * comentario com asterisco
-X = 3.14 + 3. + 1.0E-3 + 2E5
+X = 3.14 + 3.0 + 1.0E-3 + 2E5
 IF (N.EQ.2 .AND. 1.EQ.N) GOTO 10
 PRINT *, 'It''s', 'abc
    10 CONTINUE
