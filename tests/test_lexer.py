@@ -64,8 +64,8 @@ def test_strings_mantem_texto():
     assert tipos_e_valores("PRINT *, 'It''s'")[3] == ('STRING', "It's")
 
 def test_numeros():
-    assert tipos_e_valores("X = 3.14 + 3. + .5 + 1.0E-3 + 2E5")[2::2] == [
-        ('REALNUM', 3.14), ('REALNUM', 3.0), ('REALNUM', 0.5), ('REALNUM', 0.001), ('REALNUM', 200000.0)]
+    assert tipos_e_valores("X = 3.14 + 3.0 + .5 + 1.0E-3 + 3.E5 + 2E5")[2::2] == [
+        ('REALNUM', 3.14), ('REALNUM', 3.0), ('REALNUM', 0.5), ('REALNUM', 0.001), ('REALNUM', 300000.0), ('REALNUM', 200000.0)]
 
 def test_operadores():
     assert tipos("A .EQ. B .NE. C .LT. D .LE. E .GT. F .GE. G") == [
@@ -100,6 +100,18 @@ def test_formas_com_espaco():
     assert tipos_e_valores("GO TO 10")[:2] == [('GO', 'GO'), ('ID', 'TO')]
 
 
+def test_comentario_so_c():
+    # uma linha so com C (sem mais nada) tambem e comentario
+    assert tipos("C\nX = 1") == ['ID', '=', 'INT', 'NEWLINE']
+
+def test_palavras_comecadas_por_c():
+    # CALL e COUNT comecam por C mas nao sao comentarios (o C nao e seguido de espaco)
+    assert tipos("CALL F\nCOUNT = 1") == ['CALL', 'ID', 'NEWLINE', 'ID', '=', 'INT', 'NEWLINE']
+
+def test_label_depois_de_comentario():
+    assert tipos_e_valores("X = 1\nc comentario\n20 Y = 2")[4] == ('LABEL', 20)
+
+
 # ---------- erros ----------
 
 def test_erro_caracter():
@@ -115,6 +127,16 @@ def test_varios_erros():
     tokenizar(ler(os.path.join(PASTA_TESTES, 'erros', 'erro_varios.f')))
     assert len(lexer.erros) == 2
     assert "linha 3" in lexer.erros[0] and "linha 4" in lexer.erros[1]
+
+def test_linha_do_erro_depois_de_comentarios():
+    # as linhas de comentario continuam a contar para o numero da linha
+    tokenizar("C comentario\n* outro\nX = 1 @ 2")
+    assert lexer.erros == ["Erro lexico na linha 3: caracter ilegal '@'"]
+
+def test_real_sem_digitos_depois_do_ponto():
+    # '3.' sozinho nao e aceite (escreve-se 3.0); fica INT 3 seguido de um '.' ilegal
+    tokenizar("X = 3.")
+    assert lexer.erros == ["Erro lexico na linha 1: caracter ilegal '.'"]
 
 def test_erros_limpos_entre_programas():
     tokenizar("X = 1 @ 2")
