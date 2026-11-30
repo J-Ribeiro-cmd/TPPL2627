@@ -107,11 +107,10 @@ def erro_lexico(t, mensagem):
 lexer = lex.lex()
 lexer.erros = []
 
-# Prepara o lexer para um novo programa. O parser tambem deve usar esta funcao:
-#   preparar(codigo); parser.parse(lexer=lexer, tokenfunc=proximo_token)
-def preparar(codigo):
-    # Tira os comentarios de linha: o primeiro caracter nao branco e '*', ou C/c seguido de espaco, tab ou fim de linha.
-    # Excecao: C seguido de = ou ( (mesmo com espacos pelo meio) e codigo, ex: 'C = 2', 'C(1) = 3'
+# Tira os comentarios de linha: o primeiro caracter nao branco e '*', ou C/c seguido de espaco, tab ou fim de linha.
+# Excecao: C seguido de = ou ( (mesmo com espacos pelo meio) e codigo, ex: 'C = 2', 'C(1) = 3'
+# Devolve o texto ja limpo (e usado pelo preparar() e pelo parser).
+def tirar_comentarios(codigo):
     linhas = []
     for linha in codigo.split('\n'):
         e_asterisco = re.match(r'\s*\*', linha)
@@ -123,6 +122,12 @@ def preparar(codigo):
     codigo = '\n'.join(linhas)
     if not codigo.endswith('\n'):  # garante que a ultima linha termina em \n
         codigo += '\n'
+    return codigo
+
+# Prepara o lexer para um novo programa (usado para testar o lexer sozinho, com tokenizar()).
+# O parser nao usa esta funcao: faz parser.parse(tirar_comentarios(codigo), lexer=lexer).
+def preparar(codigo):
+    codigo = tirar_comentarios(codigo)
     lexer.erros = []               # limpa os erros de um programa anterior
     lexer.ultimo_tipo = None       # ainda nao foi devolvido nenhum token
     lexer.lineno = 1
@@ -132,8 +137,9 @@ def preparar(codigo):
 # Devolve o proximo token, deitando fora os NEWLINE que nao terminam uma instrucao:
 #  - os do inicio do ficheiro (linhas em branco, comentarios);
 #  - os repetidos (linhas em branco, mesmo com espacos, entre duas instrucoes).
-# Assim o parser recebe exatamente um NEWLINE no fim de cada instrucao.
-# O parser deve usar: parser.parse(lexer=lexer, tokenfunc=proximo_token)
+# Assim recebe-se exatamente um NEWLINE no fim de cada instrucao.
+# So e usada para testar o lexer sozinho (tokenizar). O parser nao precisa dela:
+# a gramatica aceita NEWLINEs repetidos e trata o INT no inicio da linha como label.
 def proximo_token():
     tok = lexer.token()
     while tok is not None and tok.type == 'NEWLINE' and lexer.ultimo_tipo in (None, 'NEWLINE'):
